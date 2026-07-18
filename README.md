@@ -15,7 +15,7 @@ The script does **not** write Talos to disk itself. Disk installation begins onl
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/dimaulupov/talos-utils/main/ubuntu-to-talos.sh \
+  https://raw.githubusercontent.com/katobu-com/talos-utils/main/ubuntu-to-talos.sh \
   | sudo sh
 ```
 
@@ -38,7 +38,7 @@ The default release is pinned to Talos `v1.13.6`. To deliberately use another av
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/dimaulupov/talos-utils/main/ubuntu-to-talos.sh \
+  https://raw.githubusercontent.com/katobu-com/talos-utils/main/ubuntu-to-talos.sh \
   | sudo TALOS_VERSION=v1.13.6 sh
 ```
 
@@ -63,7 +63,7 @@ The boot parameter uses Talos's `enx<MAC>` link resolver, for example `enx1e00ac
 
 ```sh
 curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/dimaulupov/talos-utils/main/ubuntu-to-talos.sh \
+  https://raw.githubusercontent.com/katobu-com/talos-utils/main/ubuntu-to-talos.sh \
   | sh -s -- --inspect-only
 ```
 
@@ -95,4 +95,3 @@ sh -n ubuntu-to-talos.sh
 ## License
 
 MIT
-
