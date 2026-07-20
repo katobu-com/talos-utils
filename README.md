@@ -7,9 +7,13 @@ Small utilities for moving existing servers to [Talos Linux](https://www.talos.d
 `ubuntu-to-talos.sh` converts a running Ubuntu Server into a Talos machine in two stages:
 
 1. It safely inspects the active IPv4 configuration, builds a MAC-bound Talos kernel command line, and prints the equivalent Talos machine configuration documents.
-2. After explicit confirmation, it downloads a Talos kernel and extended initramfs from the official Image Factory and starts them with `kexec`. Talos comes up in maintenance mode at the same IPv4 address, ready for `talosctl apply-config --insecure` from another computer.
+2. After explicit confirmation, it downloads a pinned, already-generated Talos kernel and extended initramfs from the official Image Factory, verifies their SHA-256 checksums, and starts them with `kexec`. Talos comes up in maintenance mode at the same IPv4 address, ready for `talosctl apply-config --insecure` from another computer.
 
 The script does **not** write Talos to disk itself. Disk installation begins only when you apply a machine configuration containing `machine.install`.
+
+The Ubuntu execution path makes only two Image Factory requests: one for the
+kernel and one for the initramfs. It does not create a schematic, list versions
+or extensions, or wait for image generation.
 
 ### One-copy-paste use
 
@@ -34,15 +38,39 @@ The Image Factory schematic contains:
 - `siderolabs/iscsi-tools` for Longhorn's iSCSI frontend;
 - `siderolabs/util-linux-tools` for the host utilities used by Longhorn.
 
-The default release is pinned to Talos `v1.13.6`. To deliberately use another available release:
+The release and every artifact URL are pinned in `ubuntu-to-talos.sh`; they are
+not runtime options on the Ubuntu machine.
+
+### Refreshing the pinned Talos image
+
+Run the maintenance script from this repository on macOS when the base Talos
+release needs to change. It requires `curl`, `python3`, and either `shasum`
+(included with macOS) or `sha256sum`:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/katobu-com/talos-utils/main/ubuntu-to-talos.sh \
-  | sudo TALOS_VERSION=v1.13.6 sh
+./update-talos-image.sh v1.13.6
 ```
 
-Image Factory availability and all three extensions are checked before anything is booted.
+With no argument, it rebuilds the version currently pinned in
+`ubuntu-to-talos.sh`:
+
+```sh
+./update-talos-image.sh
+```
+
+The refresh script:
+
+- checks that the Talos version and all three fixed extensions are available;
+- submits the fixed schematic to Image Factory;
+- downloads the kernel and extended initramfs on the Mac, forcing their
+  expensive first generation to happen there;
+- fetches the matching base kernel command line and computes both SHA-256
+  checksums;
+- atomically replaces the managed image block in `ubuntu-to-talos.sh` only
+  after every step succeeds.
+
+Review and commit the resulting `ubuntu-to-talos.sh` diff. Subsequent Ubuntu
+machines then download the cached artifacts directly.
 
 ### Supported Ubuntu network shape
 
@@ -88,8 +116,8 @@ Ubuntu kernel lockdown may reject a raw kexec kernel when Secure Boot is enabled
 Run the local tests with:
 
 ```sh
-python3 tests/test_network.py
-sh -n ubuntu-to-talos.sh
+python3 -m unittest discover -s tests -v
+sh -n ubuntu-to-talos.sh update-talos-image.sh
 ```
 
 ## License

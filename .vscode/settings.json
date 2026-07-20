@@ -1,0 +1,26 @@
+{
+  "cSpell.words": [
+    "CMDLINE",
+    "DEVNULL",
+    "fullmatch",
+    "ifindex",
+    "iscsi",
+    "kata",
+    "kexec",
+    "linkinfo",
+    "lockdown",
+    "lstrip",
+    "netif",
+    "pathlib",
+    "permaddr",
+    "prefixlen",
+    "resolv",
+    "resolvectl",
+    "returncode",
+    "rstrip",
+    "shlex",
+    "siderolabs",
+    "splitlines",
+    "tlsv"
+  ]
+}

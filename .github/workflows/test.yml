@@ -13,7 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check shell syntax
-        run: sh -n ubuntu-to-talos.sh
-      - name: Test network inference
-        run: python3 tests/test_network.py
-
+        run: sh -n ubuntu-to-talos.sh update-talos-image.sh
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -v

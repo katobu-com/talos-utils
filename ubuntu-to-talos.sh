@@ -3,12 +3,19 @@
 set -eu
 
 PROGRAM=${0##*/}
-DEFAULT_TALOS_VERSION=v1.13.6
-TALOS_VERSION=${TALOS_VERSION:-$DEFAULT_TALOS_VERSION}
-FACTORY_URL=${TALOS_FACTORY_URL:-https://factory.talos.dev}
-FACTORY_REGISTRY=${TALOS_FACTORY_REGISTRY:-${FACTORY_URL#https://}}
-FACTORY_REGISTRY=${FACTORY_REGISTRY%/}
-ARCH=amd64
+
+# BEGIN MANAGED TALOS IMAGE
+# Updated by ./update-talos-image.sh; do not edit this block manually.
+TALOS_VERSION=v1.13.6
+TALOS_SCHEMATIC_ID=14025444ce49a204f4a79e7929e47136f171921817a2f91b3e6242f1ac506492
+TALOS_INSTALLER_IMAGE=factory.talos.dev/metal-installer/14025444ce49a204f4a79e7929e47136f171921817a2f91b3e6242f1ac506492:v1.13.6
+TALOS_KERNEL_URL=https://factory.talos.dev/image/14025444ce49a204f4a79e7929e47136f171921817a2f91b3e6242f1ac506492/v1.13.6/kernel-amd64
+TALOS_KERNEL_SHA256=9b56f671d84d0b4231611055ad117dfcb15a3f4739084ad42d095dfe61dcb7d3
+TALOS_INITRAMFS_URL=https://factory.talos.dev/image/14025444ce49a204f4a79e7929e47136f171921817a2f91b3e6242f1ac506492/v1.13.6/initramfs-amd64.xz
+TALOS_INITRAMFS_SHA256=3693ad876738f93197b034cc6bc2760c7194275affc01bfce7120ceb798cb6e9
+TALOS_BASE_CMDLINE='talos.platform=metal console=tty0 init_on_alloc=1 slab_nomerge pti=on consoleblank=0 nvme_core.io_timeout=4294967295 printk.devkmsg=on selinux=1 module.sig_enforce=1 proc_mem.force_override=never'
+# END MANAGED TALOS IMAGE
+
 YES=0
 INSPECT_ONLY=0
 WORK_DIR=
@@ -27,7 +34,7 @@ usage() {
 Usage: ubuntu-to-talos.sh [--yes] [--inspect-only]
 
 Infer the active Ubuntu IPv4 configuration and kexec into Talos maintenance
-mode using a Kata + Longhorn Image Factory initramfs.
+mode using pinned, prebuilt Kata + Longhorn Image Factory assets.
 
   --yes           skip the final KEXEC confirmation
   --inspect-only  print inferred network configuration; do not use the network,
@@ -35,13 +42,11 @@ mode using a Kata + Longhorn Image Factory initramfs.
   -h, --help      show this help
 
 Environment:
-  TALOS_VERSION       Talos version (default: v1.13.6)
-  TALOS_HOSTNAME      override the hostname copied from /etc/hostname
-  TALOS_FACTORY_URL   Image Factory base URL
-  TALOS_FACTORY_REGISTRY  matching OCI registry hostname
+  TALOS_HOSTNAME  override the hostname copied from /etc/hostname
 EOF
 }
 
+# shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
     if [ -n "${WORK_DIR:-}" ]; then
         case "$WORK_DIR" in
@@ -74,11 +79,6 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-
-case "$TALOS_VERSION" in
-    v[0-9]*.[0-9]*.[0-9]*) ;;
-    *) die "TALOS_VERSION must look like v1.13.6" ;;
-esac
 
 [ "$(uname -m)" = x86_64 ] || die "only amd64/x86_64 servers are supported"
 
@@ -413,84 +413,23 @@ fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
 
-curl_text() {
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 "$1"
-}
-
 curl_file() {
     url=$1
     destination=$2
-    curl --proto '=https' --tlsv1.2 -fL --retry 3 --connect-timeout 15 \
+    curl --proto '=https' --tlsv1.2 -fL \
+        --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 15 \
         --output "$destination" "$url"
     [ -s "$destination" ] || die "downloaded an empty file from $url"
 }
 
-say
-say "Checking Talos $TALOS_VERSION and required system extensions..."
-VERSIONS_JSON=$(curl_text "$FACTORY_URL/versions")
-EXTENSIONS_JSON=$(curl_text "$FACTORY_URL/version/$TALOS_VERSION/extensions/official")
-VERSIONS_FILE=$WORK_DIR/factory-versions.json
-EXTENSIONS_FILE=$WORK_DIR/factory-extensions.json
-printf '%s' "$VERSIONS_JSON" >"$VERSIONS_FILE"
-printf '%s' "$EXTENSIONS_JSON" >"$EXTENSIONS_FILE"
-python3 - "$TALOS_VERSION" "$VERSIONS_FILE" "$EXTENSIONS_FILE" <<'PY'
-import json
-import sys
-
-version = sys.argv[1]
-try:
-    with open(sys.argv[2], encoding="utf-8") as stream:
-        versions = json.load(stream)
-    with open(sys.argv[3], encoding="utf-8") as stream:
-        extensions = json.load(stream)
-except (OSError, json.JSONDecodeError, TypeError) as error:
-    print(f"invalid Image Factory API response: {error}", file=sys.stderr)
-    raise SystemExit(1)
-
-if version not in versions:
-    print(f"Talos version {version} is not available from Image Factory", file=sys.stderr)
-    raise SystemExit(1)
-
-available = {item.get("name") for item in extensions}
-required = {
-    "siderolabs/kata-containers",
-    "siderolabs/iscsi-tools",
-    "siderolabs/util-linux-tools",
-}
-missing = sorted(required - available)
-if missing:
-    print(f"extensions unavailable for {version}: {', '.join(missing)}", file=sys.stderr)
-    raise SystemExit(1)
-PY
-
-SCHEMATIC_BODY='customization:
-  systemExtensions:
-    officialExtensions:
-      - siderolabs/kata-containers
-      - siderolabs/iscsi-tools
-      - siderolabs/util-linux-tools
-'
-
-SCHEMATIC_RESPONSE=$(printf '%s' "$SCHEMATIC_BODY" | \
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 15 \
-        -H 'Content-Type: application/yaml' --data-binary @- "$FACTORY_URL/schematics")
-SCHEMATIC_ID=$(printf '%s' "$SCHEMATIC_RESPONSE" | python3 -c \
-    'import json,sys; value=json.load(sys.stdin).get("id", ""); print(value)')
-printf '%s' "$SCHEMATIC_ID" | grep -Eq '^[0-9a-f]{64}$' || \
-    die "Image Factory returned an invalid schematic ID"
-
-INSTALLER_IMAGE="$FACTORY_REGISTRY/metal-installer/$SCHEMATIC_ID:$TALOS_VERSION"
 INSTALLER_PATCH=$WORK_DIR/installer.patch.yaml
 cat >"$INSTALLER_PATCH" <<EOF
 machine:
   install:
-    image: $INSTALLER_IMAGE
+    image: $TALOS_INSTALLER_IMAGE
 EOF
 
-BASE_URL="$FACTORY_URL/image/$SCHEMATIC_ID/$TALOS_VERSION"
-BASE_CMDLINE=$(curl_text "$BASE_URL/cmdline-metal-$ARCH" | tr '\n\r' '  ')
-[ -n "$BASE_CMDLINE" ] || die "Image Factory returned an empty kernel command line"
-FULL_CMDLINE="$BASE_CMDLINE $NETWORK_CMDLINE talos.hostname=$HOSTNAME_VALUE"
+FULL_CMDLINE="$TALOS_BASE_CMDLINE $NETWORK_CMDLINE talos.hostname=$HOSTNAME_VALUE"
 
 say
 say "Machine installer patch (merge into the primary generated machine config):"
@@ -498,22 +437,32 @@ say "-----------------------------------------------------------------------"
 cat "$INSTALLER_PATCH"
 say "-----------------------------------------------------------------------"
 say
-say "Image Factory schematic: $SCHEMATIC_ID"
+say "Pinned Talos release: $TALOS_VERSION"
+say "Image Factory schematic: $TALOS_SCHEMATIC_ID"
 say "Extensions: kata-containers, iscsi-tools, util-linux-tools"
 say "Full kexec command line:"
 say "$FULL_CMDLINE"
 
-KERNEL=$WORK_DIR/kernel-$ARCH
-INITRAMFS=$WORK_DIR/initramfs-$ARCH.xz
+KERNEL=$WORK_DIR/kernel-amd64
+INITRAMFS=$WORK_DIR/initramfs-amd64.xz
 
 say
-say "Downloading Talos kernel and extended initramfs..."
-curl_file "$BASE_URL/kernel-$ARCH" "$KERNEL"
-curl_file "$BASE_URL/initramfs-$ARCH.xz" "$INITRAMFS"
+say "Downloading pinned Talos kernel and extended initramfs..."
+curl_file "$TALOS_KERNEL_URL" "$KERNEL"
+curl_file "$TALOS_INITRAMFS_URL" "$INITRAMFS"
 
-say
-say "Downloaded boot assets:"
-sha256sum "$KERNEL" "$INITRAMFS"
+verify_sha256() {
+    expected=$1
+    file=$2
+    actual=$(sha256sum "$file" | awk '{print $1}')
+    [ "$actual" = "$expected" ] || \
+        die "SHA-256 mismatch for ${file##*/}: expected $expected, got $actual"
+}
+
+command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required"
+verify_sha256 "$TALOS_KERNEL_SHA256" "$KERNEL"
+verify_sha256 "$TALOS_INITRAMFS_SHA256" "$INITRAMFS"
+say "Pinned SHA-256 checksums verified."
 
 if [ "$YES" -eq 0 ]; then
     say

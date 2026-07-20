@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import textwrap
@@ -11,6 +12,14 @@ import unittest
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 SCRIPT = REPOSITORY / "ubuntu-to-talos.sh"
+
+
+def managed_value(name):
+    prefix = f"{name}="
+    line = next(
+        line for line in SCRIPT.read_text(encoding="utf-8").splitlines() if line.startswith(prefix)
+    )
+    return shlex.split(line[len(prefix) :])[0]
 
 
 class NetworkInferenceTests(unittest.TestCase):
@@ -58,39 +67,56 @@ class NetworkInferenceTests(unittest.TestCase):
             resolvectl_program = "#!/bin/sh\nprintf 'Link 2 (eno1): %s\\n' \"$FIXTURE_DNS\"\n"
             (bin_dir / "resolvectl").write_text(resolvectl_program, encoding="utf-8")
             (bin_dir / "resolvectl").chmod(0o755)
+            (bin_dir / "uname").write_text("#!/bin/sh\necho x86_64\n", encoding="utf-8")
+            (bin_dir / "uname").chmod(0o755)
 
             if not inspect_only:
                 curl_program = textwrap.dedent(
                     """\
                     #!/usr/bin/env python3
-                    import json
+                    import os
                     from pathlib import Path
                     import sys
 
                     arguments = sys.argv[1:]
                     url = arguments[-1]
-                    if "--output" in arguments:
-                        output = Path(arguments[arguments.index("--output") + 1])
-                        output.write_bytes(("fake asset from " + url + "\\n").encode())
-                    elif url.endswith("/versions"):
-                        print(json.dumps(["v1.13.6"]))
-                    elif url.endswith("/extensions/official"):
-                        print(json.dumps([
-                            {"name": "siderolabs/kata-containers"},
-                            {"name": "siderolabs/iscsi-tools"},
-                            {"name": "siderolabs/util-linux-tools"},
-                        ]))
-                    elif url.endswith("/schematics"):
-                        print(json.dumps({"id": "a" * 64}))
-                    elif "/cmdline-metal-amd64" in url:
-                        print("talos.platform=metal slab_nomerge pti=on")
+                    if "--output" not in arguments:
+                        print("unexpected non-download request", url, file=sys.stderr)
+                        raise SystemExit(3)
+
+                    output = Path(arguments[arguments.index("--output") + 1])
+                    if url == os.environ["PINNED_KERNEL_URL"]:
+                        output.write_bytes(b"fake pinned kernel\\n")
+                    elif url == os.environ["PINNED_INITRAMFS_URL"]:
+                        output.write_bytes(b"fake pinned initramfs\\n")
                     else:
                         print("unexpected URL", url, file=sys.stderr)
                         raise SystemExit(3)
+                    print("CURL " + url)
                     """
                 )
                 (bin_dir / "curl").write_text(curl_program, encoding="utf-8")
                 (bin_dir / "curl").chmod(0o755)
+                sha256sum_program = textwrap.dedent(
+                    """\
+                    #!/usr/bin/env python3
+                    import os
+                    from pathlib import Path
+                    import sys
+
+                    for name in sys.argv[1:]:
+                        if Path(name).name == "kernel-amd64":
+                            digest = os.environ["PINNED_KERNEL_SHA256"]
+                        elif Path(name).name == "initramfs-amd64.xz":
+                            digest = os.environ["PINNED_INITRAMFS_SHA256"]
+                        else:
+                            print("unexpected file", name, file=sys.stderr)
+                            raise SystemExit(3)
+                        print(f"{digest}  {name}")
+                    """
+                )
+                (bin_dir / "sha256sum").write_text(sha256sum_program, encoding="utf-8")
+                (bin_dir / "sha256sum").chmod(0o755)
                 (bin_dir / "id").write_text("#!/bin/sh\necho 0\n", encoding="utf-8")
                 (bin_dir / "id").chmod(0o755)
                 (bin_dir / "kexec").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -112,6 +138,10 @@ class NetworkInferenceTests(unittest.TestCase):
                     "TALOS_UTILS_ETC_ROOT": str(root / "etc-root"),
                     "TALOS_UTILS_RUN_ROOT": str(root / "run-root"),
                     "TMPDIR": str(root),
+                    "PINNED_KERNEL_URL": managed_value("TALOS_KERNEL_URL"),
+                    "PINNED_KERNEL_SHA256": managed_value("TALOS_KERNEL_SHA256"),
+                    "PINNED_INITRAMFS_URL": managed_value("TALOS_INITRAMFS_URL"),
+                    "PINNED_INITRAMFS_SHA256": managed_value("TALOS_INITRAMFS_SHA256"),
                 }
             )
 
@@ -239,7 +269,7 @@ class NetworkInferenceTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no usable IPv4 DNS server", result.stderr)
 
-    def test_factory_and_installer_integration(self):
+    def test_pinned_assets_and_installer_integration(self):
         result = self.run_fixture(
             route=[
                 {
@@ -255,10 +285,25 @@ class NetworkInferenceTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 77, result.stderr)
-        expected_image = f"factory.talos.dev/metal-installer/{'a' * 64}:v1.13.6"
-        self.assertIn(f"image: {expected_image}", result.stdout)
+        self.assertIn(f"image: {managed_value('TALOS_INSTALLER_IMAGE')}", result.stdout)
         self.assertNotIn("image: https://factory.talos.dev", result.stdout)
-        self.assertIn("talos.platform=metal slab_nomerge pti=on", result.stdout)
+        self.assertIn(managed_value("TALOS_BASE_CMDLINE"), result.stdout)
+        downloads = [
+            line.removeprefix("CURL ")
+            for line in result.stdout.splitlines()
+            if line.startswith("CURL ")
+        ]
+        self.assertEqual(
+            downloads,
+            [
+                managed_value("TALOS_KERNEL_URL"),
+                managed_value("TALOS_INITRAMFS_URL"),
+            ],
+        )
+        self.assertNotIn("/versions", result.stdout)
+        self.assertNotIn("/schematics", result.stdout)
+        self.assertNotIn("/cmdline-metal-", result.stdout)
+        self.assertIn("Pinned SHA-256 checksums verified", result.stdout)
         self.assertIn("Starting Talos now", result.stdout)
 
 
