@@ -285,6 +285,14 @@ class NetworkInferenceTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 77, result.stderr)
+        self.assertIn(
+            "Talos installer image (machine.install.image):",
+            result.stdout,
+        )
+        self.assertIn(
+            managed_value("TALOS_INSTALLER_IMAGE"),
+            result.stdout.splitlines(),
+        )
         self.assertIn(f"image: {managed_value('TALOS_INSTALLER_IMAGE')}", result.stdout)
         self.assertNotIn("image: https://factory.talos.dev", result.stdout)
         self.assertIn(managed_value("TALOS_BASE_CMDLINE"), result.stdout)

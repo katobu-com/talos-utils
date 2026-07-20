@@ -100,11 +100,18 @@ class UpdateTalosImageTests(unittest.TestCase):
 
             self.assertEqual(result.returncode, 0, result.stderr)
             base_url = f"https://factory.talos.dev/image/{schematic_id}/v9.9.9"
+            installer_image = (
+                f"factory.talos.dev/metal-installer/{schematic_id}:v9.9.9"
+            )
+            self.assertIn(
+                f"Install image   : {installer_image}",
+                result.stdout,
+            )
             self.assertEqual(managed_value(target, "TALOS_VERSION"), "v9.9.9")
             self.assertEqual(managed_value(target, "TALOS_SCHEMATIC_ID"), schematic_id)
             self.assertEqual(
                 managed_value(target, "TALOS_INSTALLER_IMAGE"),
-                f"factory.talos.dev/metal-installer/{schematic_id}:v9.9.9",
+                installer_image,
             )
             self.assertEqual(managed_value(target, "TALOS_KERNEL_URL"), f"{base_url}/kernel-amd64")
             self.assertEqual(

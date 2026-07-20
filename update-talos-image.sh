@@ -266,5 +266,6 @@ say
 say "Updated $TARGET_SCRIPT"
 say "Talos version    : $TALOS_VERSION"
 say "Schematic ID    : $SCHEMATIC_ID"
+say "Install image   : $INSTALLER_IMAGE"
 say "Kernel SHA-256  : $KERNEL_SHA256"
 say "Initramfs SHA-256: $INITRAMFS_SHA256"

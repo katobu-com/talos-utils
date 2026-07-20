@@ -404,6 +404,9 @@ say "Talos network/hostname documents to append to this node's machine YAML:"
 say "-----------------------------------------------------------------------"
 cat "$NETWORK_DOCUMENTS"
 say "-----------------------------------------------------------------------"
+say
+say "Talos installer image (machine.install.image):"
+say "$TALOS_INSTALLER_IMAGE"
 
 if [ "$INSPECT_ONLY" -eq 1 ]; then
     say
