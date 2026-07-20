@@ -140,6 +140,31 @@ def rooted(path, env_name):
     return root / path.lstrip("/")
 
 
+def detect_install_disk():
+    topology = command_json(
+        ["lsblk", "--json", "--paths", "--output", "NAME,TYPE,MOUNTPOINTS"]
+    )
+
+    def contains_root(node):
+        mountpoints = node.get("mountpoints") or []
+        if "/" in mountpoints:
+            return True
+        return any(contains_root(child) for child in node.get("children") or [])
+
+    disks = [
+        str(node.get("name"))
+        for node in topology.get("blockdevices", [])
+        if node.get("type") == "disk" and node.get("name") and contains_root(node)
+    ]
+    if len(disks) != 1:
+        fail(
+            "could not uniquely identify the physical disk containing Ubuntu / "
+            f"(found {len(disks)} candidates)"
+        )
+
+    return disks[0]
+
+
 def read_hostname():
     override = os.environ.get("TALOS_HOSTNAME", "").strip()
     if override:
@@ -301,6 +326,7 @@ if ifindex is not None:
 mode = "dhcp" if address_is_dynamic or route_is_dhcp or lease_exists else "static"
 hostname = read_hostname()
 dns = collect_dns(interface)
+install_disk = detect_install_disk()
 if mode == "static" and not dns:
     fail("no usable IPv4 DNS server was found for the static configuration")
 
@@ -361,6 +387,7 @@ documents.extend(
 
 summary = [
     f"Ubuntu interface : {interface}",
+    f"Install disk     : {install_disk}",
     f"Permanent MAC    : {permanent_mac}",
     f"Talos MAC alias  : {talos_device}",
     f"IPv4 mode       : {mode}",
@@ -373,6 +400,7 @@ summary = [
 
 env_values = {
     "UBUNTU_INTERFACE": interface,
+    "INSTALL_DISK": install_disk,
     "MAC_ADDRESS": permanent_mac,
     "TALOS_DEVICE": talos_device,
     "IPV4_MODE": mode,
@@ -399,6 +427,11 @@ PY
 say
 say "Detected supported Ubuntu network configuration:"
 cat "$NETWORK_SUMMARY"
+if [ "$IPV4_MODE" = dhcp ]; then
+    say
+    say "DHCP note: Talos can receive a different address than Ubuntu."
+    say "If the old address stops responding, find the lease for MAC $MAC_ADDRESS."
+fi
 say
 say "Talos network/hostname documents to append to this node's machine YAML:"
 say "-----------------------------------------------------------------------"
@@ -429,6 +462,7 @@ INSTALLER_PATCH=$WORK_DIR/installer.patch.yaml
 cat >"$INSTALLER_PATCH" <<EOF
 machine:
   install:
+    disk: $INSTALL_DISK
     image: $TALOS_INSTALLER_IMAGE
 EOF
 
@@ -497,7 +531,10 @@ fi
 say "Starting Talos now. This connection will close."
 sync
 if command -v systemctl >/dev/null 2>&1; then
-    systemctl kexec
+    # A normal shutdown can hang indefinitely on an unrelated Ubuntu service.
+    # --force skips per-service stops while still killing processes and
+    # unmounting or remounting filesystems read-only before kexec.
+    systemctl --force kexec
 fi
 kexec -e
 die "kexec returned without starting Talos"

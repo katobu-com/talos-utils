@@ -49,6 +49,27 @@ class NetworkInferenceTests(unittest.TestCase):
             (fixture_dir / "route.json").write_text(json.dumps(route), encoding="utf-8")
             (fixture_dir / "link.json").write_text(json.dumps(link), encoding="utf-8")
             (fixture_dir / "address.json").write_text(json.dumps(address), encoding="utf-8")
+            (fixture_dir / "lsblk.json").write_text(
+                json.dumps(
+                    {
+                        "blockdevices": [
+                            {
+                                "name": "/dev/vda",
+                                "type": "disk",
+                                "mountpoints": [None],
+                                "children": [
+                                    {
+                                        "name": "/dev/vda1",
+                                        "type": "part",
+                                        "mountpoints": ["/"],
+                                    }
+                                ],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
 
             ip_program = textwrap.dedent(
                 """\
@@ -63,6 +84,11 @@ class NetworkInferenceTests(unittest.TestCase):
             )
             (bin_dir / "ip").write_text(ip_program, encoding="utf-8")
             (bin_dir / "ip").chmod(0o755)
+            (bin_dir / "lsblk").write_text(
+                '#!/bin/sh\ncat "$FIXTURE_DIR/lsblk.json"\n',
+                encoding="utf-8",
+            )
+            (bin_dir / "lsblk").chmod(0o755)
 
             resolvectl_program = "#!/bin/sh\nprintf 'Link 2 (eno1): %s\\n' \"$FIXTURE_DNS\"\n"
             (bin_dir / "resolvectl").write_text(resolvectl_program, encoding="utf-8")
@@ -122,7 +148,10 @@ class NetworkInferenceTests(unittest.TestCase):
                 (bin_dir / "kexec").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 (bin_dir / "kexec").chmod(0o755)
                 # A distinctive failure proves the script reached the final reboot boundary.
-                (bin_dir / "systemctl").write_text("#!/bin/sh\nexit 77\n", encoding="utf-8")
+                (bin_dir / "systemctl").write_text(
+                    '#!/bin/sh\nprintf \'SYSTEMCTL %s\\n\' "$*"\nexit 77\n',
+                    encoding="utf-8",
+                )
                 (bin_dir / "systemctl").chmod(0o755)
 
             if lease:
@@ -196,6 +225,7 @@ class NetworkInferenceTests(unittest.TestCase):
         )
 
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Install disk     : /dev/vda", result.stdout)
         self.assertIn("IPv4 mode       : static", result.stdout)
         self.assertIn(
             "ip=46.21.157.122::46.21.157.121:29:hv-t-2.kato.red:enx1e00ac00042a:off:1.1.1.1:8.8.8.8:",
@@ -222,6 +252,7 @@ class NetworkInferenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("IPv4 mode       : dhcp", result.stdout)
         self.assertIn("Kernel network  : ip=enx1e00ac00042a:dhcp", result.stdout)
+        self.assertIn("Talos can receive a different address", result.stdout)
         self.assertIn("kind: DHCPv4Config", result.stdout)
         self.assertNotIn("kind: ResolverConfig", result.stdout)
 
@@ -293,6 +324,7 @@ class NetworkInferenceTests(unittest.TestCase):
             managed_value("TALOS_INSTALLER_IMAGE"),
             result.stdout.splitlines(),
         )
+        self.assertIn("disk: /dev/vda", result.stdout)
         self.assertIn(f"image: {managed_value('TALOS_INSTALLER_IMAGE')}", result.stdout)
         self.assertNotIn("image: https://factory.talos.dev", result.stdout)
         self.assertIn(managed_value("TALOS_BASE_CMDLINE"), result.stdout)
@@ -313,6 +345,7 @@ class NetworkInferenceTests(unittest.TestCase):
         self.assertNotIn("/cmdline-metal-", result.stdout)
         self.assertIn("Pinned SHA-256 checksums verified", result.stdout)
         self.assertIn("Starting Talos now", result.stdout)
+        self.assertIn("SYSTEMCTL --force kexec", result.stdout)
 
 
 if __name__ == "__main__":

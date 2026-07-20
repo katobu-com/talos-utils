@@ -7,7 +7,7 @@ Small utilities for moving existing servers to [Talos Linux](https://www.talos.d
 `ubuntu-to-talos.sh` converts a running Ubuntu Server into a Talos machine in two stages:
 
 1. It safely inspects the active IPv4 configuration, builds a MAC-bound Talos kernel command line, and prints the equivalent Talos machine configuration documents.
-2. After explicit confirmation, it downloads a pinned, already-generated Talos kernel and extended initramfs from the official Image Factory, verifies their SHA-256 checksums, and starts them with `kexec`. Talos comes up in maintenance mode at the same IPv4 address, ready for `talosctl apply-config --insecure` from another computer.
+2. After explicit confirmation, it downloads a pinned, already-generated Talos kernel and extended initramfs from the official Image Factory, verifies their SHA-256 checksums, and starts them with `kexec`. Talos comes up in maintenance mode, ready for `talosctl apply-config --insecure` from another computer. With DHCP it may receive a different address; use the printed permanent MAC to find its new lease.
 
 The script does **not** write Talos to disk itself. Disk installation begins only when you apply a machine configuration containing `machine.install`.
 
@@ -26,7 +26,8 @@ curl --proto '=https' --tlsv1.2 -fsSL \
 The script prints two pieces that must be added to the generated configuration for that node before it is applied:
 
 - modern `LinkAliasConfig`, `LinkConfig`/`DHCPv4Config`, resolver, and hostname documents;
-- a `machine.install.image` patch pointing at the same custom Image Factory schematic.
+- a `machine.install` patch containing the detected Ubuntu system disk and an
+  image pointing at the same custom Image Factory schematic.
 
 The custom installer patch matters: without it, Talos would boot the extended maintenance initramfs and then install a normal image without the extensions.
 
@@ -99,13 +100,14 @@ This mode only runs local read-only inspection. It does not contact Image Factor
 
 ### Applying the node configuration
 
-Prepare the node's complete machine YAML on your administration computer, incorporating everything printed by the script. After the SSH session closes and Talos answers on the inferred address:
+Prepare the node's complete machine YAML on your administration computer, incorporating everything printed by the script. After the SSH session closes, find the Talos address (for DHCP, check the lease belonging to the printed permanent MAC) and apply the config:
 
 ```sh
 talosctl apply-config --insecure --nodes <node-ip> --file <node-machine.yaml>
 ```
 
-The selected install disk is controlled by that machine YAML. Confirm it before applying the config.
+The generated installer patch selects the disk containing Ubuntu's `/`.
+Confirm the printed disk before applying the config.
 
 ### Secure Boot
 
