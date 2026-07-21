@@ -106,7 +106,9 @@ Prepare the node's complete machine YAML on your administration computer, incorp
 talosctl apply-config --insecure --nodes <node-ip> --file <node-machine.yaml>
 ```
 
-The generated installer patch selects the disk containing Ubuntu's `/`.
+The generated installer patch selects the disk containing Ubuntu's `/`. If `/`
+is on a Linux software RAID (md) device, it selects the first physical member
+disk reported by `lsblk`.
 Confirm the printed disk before applying the config.
 
 ### Secure Boot

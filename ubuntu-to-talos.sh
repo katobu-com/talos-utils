@@ -145,9 +145,14 @@ def detect_install_disk():
         ["lsblk", "--json", "--paths", "--output", "NAME,TYPE,MOUNTPOINTS"]
     )
 
+    root_devices = {}
+
     def contains_root(node):
         mountpoints = node.get("mountpoints") or []
         if "/" in mountpoints:
+            name = node.get("name")
+            if name:
+                root_devices[str(name)] = str(node.get("type") or "")
             return True
         return any(contains_root(child) for child in node.get("children") or [])
 
@@ -156,13 +161,18 @@ def detect_install_disk():
         for node in topology.get("blockdevices", [])
         if node.get("type") == "disk" and node.get("name") and contains_root(node)
     ]
-    if len(disks) != 1:
-        fail(
-            "could not uniquely identify the physical disk containing Ubuntu / "
-            f"(found {len(disks)} candidates)"
-        )
+    if len(disks) == 1:
+        return disks[0]
 
-    return disks[0]
+    if len(disks) > 1 and len(root_devices) == 1:
+        root_name, root_type = next(iter(root_devices.items()))
+        if root_type.startswith("raid") or root_name.startswith("/dev/md"):
+            return disks[0]
+
+    fail(
+        "could not uniquely identify the physical disk containing Ubuntu / "
+        f"(found {len(disks)} candidates)"
+    )
 
 
 def read_hostname():

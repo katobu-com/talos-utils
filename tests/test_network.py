@@ -32,6 +32,7 @@ class NetworkInferenceTests(unittest.TestCase):
         dns="1.1.1.1 8.8.8.8",
         lease=False,
         inspect_only=True,
+        lsblk=None,
     ):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -49,25 +50,25 @@ class NetworkInferenceTests(unittest.TestCase):
             (fixture_dir / "route.json").write_text(json.dumps(route), encoding="utf-8")
             (fixture_dir / "link.json").write_text(json.dumps(link), encoding="utf-8")
             (fixture_dir / "address.json").write_text(json.dumps(address), encoding="utf-8")
+            if lsblk is None:
+                lsblk = {
+                    "blockdevices": [
+                        {
+                            "name": "/dev/vda",
+                            "type": "disk",
+                            "mountpoints": [None],
+                            "children": [
+                                {
+                                    "name": "/dev/vda1",
+                                    "type": "part",
+                                    "mountpoints": ["/"],
+                                }
+                            ],
+                        }
+                    ]
+                }
             (fixture_dir / "lsblk.json").write_text(
-                json.dumps(
-                    {
-                        "blockdevices": [
-                            {
-                                "name": "/dev/vda",
-                                "type": "disk",
-                                "mountpoints": [None],
-                                "children": [
-                                    {
-                                        "name": "/dev/vda1",
-                                        "type": "part",
-                                        "mountpoints": ["/"],
-                                    }
-                                ],
-                            }
-                        ]
-                    }
-                ),
+                json.dumps(lsblk),
                 encoding="utf-8",
             )
 
@@ -255,6 +256,52 @@ class NetworkInferenceTests(unittest.TestCase):
         self.assertIn("Talos can receive a different address", result.stdout)
         self.assertIn("kind: DHCPv4Config", result.stdout)
         self.assertNotIn("kind: ResolverConfig", result.stdout)
+
+    def test_md_root_uses_first_member_disk(self):
+        md_root = {
+            "name": "/dev/md0",
+            "type": "raid1",
+            "mountpoints": ["/"],
+        }
+        result = self.run_fixture(
+            route=[{"dst": "default", "gateway": "192.0.2.1", "dev": "eno1"}],
+            link=self.plain_link(),
+            address=self.address(),
+            lsblk={
+                "blockdevices": [
+                    {
+                        "name": "/dev/sda",
+                        "type": "disk",
+                        "mountpoints": [None],
+                        "children": [
+                            {
+                                "name": "/dev/sda1",
+                                "type": "part",
+                                "mountpoints": [None],
+                                "children": [md_root],
+                            }
+                        ],
+                    },
+                    {
+                        "name": "/dev/sdb",
+                        "type": "disk",
+                        "mountpoints": [None],
+                        "children": [
+                            {
+                                "name": "/dev/sdb2",
+                                "type": "part",
+                                "mountpoints": [None],
+                                "children": [md_root],
+                            }
+                        ],
+                    },
+                ]
+            },
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Install disk     : /dev/sda", result.stdout)
+        self.assertNotIn("Install disk     : /dev/sdb", result.stdout)
 
     def test_bond_is_refused(self):
         result = self.run_fixture(
