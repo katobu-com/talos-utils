@@ -1,0 +1,167 @@
+# Central VictoriaMetrics and VictoriaLogs stack.
+#
+# Dynamic cluster labels are supplied by install-main.sh. Storage sizes and
+# resource requests are conservative starting points for a small installation;
+# tune them from observed ingestion and retention after deployment.
+
+fullnameOverride: victoria-metrics
+
+global:
+  clusterLabel: cluster
+
+victoria-metrics-operator:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+vmsingle:
+  enabled: true
+  spec:
+    retentionPeriod: 30d
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+    storage:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 50Gi
+
+vmcluster:
+  enabled: false
+
+vlsingle:
+  enabled: true
+  spec:
+    retentionPeriod: 30d
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 3Gi
+    storage:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 100Gi
+
+vlcluster:
+  enabled: false
+
+vmagent:
+  enabled: true
+  spec:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+vlagent:
+  enabled: true
+  spec:
+    k8sCollector:
+      enabled: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+vmauth:
+  enabled: true
+  spec:
+    selectAllByDefault: true
+    unauthorizedUserAccessSpec:
+      disabled: true
+    serviceSpec:
+      spec:
+        type: LoadBalancer
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+
+vmalert:
+  enabled: true
+  spec:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+alertmanager:
+  enabled: true
+  spec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 250m
+        memory: 256Mi
+
+grafana:
+  enabled: true
+  plugins:
+    - victoriametrics-metrics-datasource
+    - victoriametrics-logs-datasource
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  sidecar:
+    dashboards:
+      multicluster: true
+
+defaultDashboards:
+  enabled: true
+
+defaultRules:
+  enabled: true
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi

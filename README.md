@@ -111,6 +111,19 @@ is on a Linux software RAID (md) device, it selects the first physical member
 disk reported by `lsblk`.
 Confirm the printed disk before applying the config.
 
+## Multi-cluster observability
+
+[`tools/victoriametrics`](tools/victoriametrics) contains pinned Helm values and
+guarded installers for a central VictoriaMetrics + VictoriaLogs + Grafana stack
+and metrics/log agents in additional Kubernetes clusters.
+
+The main installer asks for one kubectl context. The agent installer asks for
+the main and agent contexts, verifies the selected main stack, and requires the
+exact main context name before it registers the agent and makes changes.
+
+See [`tools/victoriametrics/README.md`](tools/victoriametrics/README.md) for
+requirements, resource estimates, network setup, and usage.
+
 ### Secure Boot
 
 Ubuntu kernel lockdown may reject a raw kexec kernel when Secure Boot is enabled. The script first tries the newer `kexec_file_load` path and then the legacy path. If both fail, it reports the kernel error and leaves Ubuntu running.
@@ -121,7 +134,9 @@ Run the local tests with:
 
 ```sh
 python3 -m unittest discover -s tests -v
-sh -n ubuntu-to-talos.sh update-talos-image.sh
+sh -n ubuntu-to-talos.sh update-talos-image.sh \
+  tools/victoriametrics/install-main.sh \
+  tools/victoriametrics/install-agent.sh
 ```
 
 ## License

@@ -1,0 +1,100 @@
+# Agent-only VictoriaMetrics Kubernetes stack.
+#
+# install-agent.sh adds the remote-write URLs, bearer-token Secret references,
+# and cluster labels at runtime. This file deliberately contains no credential
+# or central endpoint.
+
+fullnameOverride: victoria-metrics-agent
+
+global:
+  clusterLabel: cluster
+
+victoria-metrics-operator:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+vmsingle:
+  enabled: false
+
+vmcluster:
+  enabled: false
+
+vlsingle:
+  enabled: false
+
+vlcluster:
+  enabled: false
+
+vtsingle:
+  enabled: false
+
+vtcluster:
+  enabled: false
+
+vmagent:
+  enabled: true
+  spec:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+vlagent:
+  enabled: true
+  spec:
+    k8sCollector:
+      enabled: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
+
+vmauth:
+  enabled: false
+
+vmalert:
+  enabled: false
+
+alertmanager:
+  enabled: false
+
+grafana:
+  enabled: false
+
+defaultDashboards:
+  enabled: false
+
+defaultRules:
+  enabled: false
+
+syncJob:
+  enabled: false
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
